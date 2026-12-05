@@ -95,6 +95,30 @@ def _get_packet_apid(primary_header_bytes):
     return apid
 
 
+def _swap_little_endian(arr, bit_length):
+    """Reverse the bytes of a little endian integer field, in place.
+
+    The field value sits in the low bits of `arr`, whose item size can be
+    wider than the field (a 3 byte field is held in 4 bytes, and a field that
+    does not start on a byte boundary spans one more byte). Swapping the whole
+    item moves the unused high bytes to the low end, so they are shifted back
+    out to leave only the bytes of the field reversed.
+
+    Parameters
+    ----------
+    arr : array
+       NumPy array of an unsigned integer type, modified in place.
+    bit_length : int
+       Number of bits in the field.
+    """
+    arr.byteswap(inplace=True)
+
+    extra_bytes = arr.itemsize - math.ceil(bit_length / BITS_PER_BYTE)
+
+    if extra_bytes > 0:
+        arr >>= BITS_PER_BYTE * extra_bytes
+
+
 def _decode_fixed_length(file_bytes, fields):
     """Decode a fixed length packet stream of a single APID.
 
@@ -262,7 +286,7 @@ def _decode_fixed_length(file_bytes, fields):
             arr >>= int(bitmask_right)
 
             if field._byte_order_parse == "little":
-                arr.byteswap(inplace=True)
+                _swap_little_endian(arr, field._bit_length)
 
             if field._data_type == "int":
                 arr.dtype = meta.np_dtype
@@ -433,7 +457,7 @@ def _decode_variable_length(file_bytes, fields):
                         field_raw_data >>= right_shift
 
                 if field._byte_order_parse == "little":
-                    field_raw_data.byteswap(inplace=True)
+                    _swap_little_endian(field_raw_data, field._bit_length)
 
                 if field._data_type == "int":
                     field_raw_data.dtype = numpy_dtypes[field._name]
