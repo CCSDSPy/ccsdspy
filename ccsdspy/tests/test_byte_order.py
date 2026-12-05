@@ -8,6 +8,7 @@ See also:
 """
 
 import glob
+import io
 import itertools
 import os
 import string
@@ -110,3 +111,87 @@ def test_expanding():
     """Simple test for expanding fields."""
     bin_file = f"{CUR_DIR}/data/byte_order/byteorder_1234.bin"
     test_byte_order(bin_file, VariableLength, "expand")
+
+
+def _wrap_in_packet(body):
+    """Put a primary header for APID 77 in front of a packet body."""
+    header = bytes([0x00, 0x4D, 0xC0, 0x00]) + (len(body) - 1).to_bytes(2, "big")
+    return header + body
+
+
+@pytest.mark.parametrize("cls", PARAM_CLASSES)
+@pytest.mark.parametrize("bit_length", [16, 24, 32, 40, 48, 56, 64])
+def test_little_endian_uint_every_byte_width(cls, bit_length):
+    """Little endian integers decode for every whole number of bytes, not
+    only the widths that match a NumPy integer size.
+    """
+    body = bytes(range(1, bit_length // 8 + 1))
+    packet = cls(
+        [PacketField(name="value", data_type="uint", bit_length=bit_length, byte_order="little")]
+    )
+
+    result = packet.load(io.BytesIO(_wrap_in_packet(body) * 2))
+
+    assert result["value"].tolist() == [int.from_bytes(body, "little")] * 2
+
+
+@pytest.mark.parametrize("cls", PARAM_CLASSES)
+@pytest.mark.parametrize("bit_length", [24, 40, 48, 56])
+def test_little_endian_int_odd_byte_width(cls, bit_length):
+    """Signed little endian integers keep their sign and value at widths
+    that are padded to a wider NumPy integer.
+    """
+    body = (-2).to_bytes(bit_length // 8, "little", signed=True)
+    packet = cls(
+        [PacketField(name="value", data_type="int", bit_length=bit_length, byte_order="little")]
+    )
+
+    result = packet.load(io.BytesIO(_wrap_in_packet(body) * 2))
+
+    assert result["value"].tolist() == [-2, -2]
+
+
+@pytest.mark.parametrize("cls", PARAM_CLASSES)
+def test_little_endian_array_odd_byte_width(cls):
+    """Each element of a little endian array is swapped on its own."""
+    body = bytes([1, 2, 3, 4, 5, 6])
+    packet = cls(
+        [
+            PacketArray(
+                name="value", data_type="uint", bit_length=24, array_shape=2, byte_order="little"
+            )
+        ]
+    )
+
+    result = packet.load(io.BytesIO(_wrap_in_packet(body) * 2))
+
+    assert result["value"].tolist() == [[0x030201, 0x060504]] * 2
+
+
+def test_little_endian_encode_decode_roundtrip(tmp_path):
+    """Fields written by to_file() load back to the same values, including
+    a little endian field that does not start on a byte boundary.
+    """
+    packet = FixedLength(
+        [
+            PacketField(name="flags", data_type="uint", bit_length=4),
+            PacketField(name="count", data_type="uint", bit_length=16, byte_order="little"),
+            PacketField(name="time", data_type="uint", bit_length=24, byte_order="little"),
+            PacketField(name="level", data_type="int", bit_length=24, byte_order="little"),
+            PacketField(name="spare", data_type="uint", bit_length=4),
+        ]
+    )
+    data = {
+        "flags": np.array([0xA, 0x5]),
+        "count": np.array([0x1234, 0xFEDC]),
+        "time": np.array([0x123456, 0xABCDEF]),
+        "level": np.array([-2, 70000]),
+        "spare": np.array([0x3, 0xC]),
+    }
+    bin_file = tmp_path / "packets.bin"
+
+    packet.to_file(str(bin_file), pkt_type=0, apid=77, sec_header_flag=0, seq_flag=3, data=data)
+    result = packet.load(str(bin_file))
+
+    for name, values in data.items():
+        assert result[name].tolist() == values.tolist()
