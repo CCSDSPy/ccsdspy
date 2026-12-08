@@ -231,3 +231,30 @@ def test_check_primary_header_contents_wrong_apid(caplog):
     assert "48" in log_list[0].message
     assert "58" in log_list[0].message
     assert "999" in log_list[1].message
+
+
+def test_check_primary_header_contents_seq_count_rollover_in_order():
+    """A 14-bit sequence count that rolls over to 0 is in order and complete."""
+    seq_counts = np.array([16380, 16381, 16382, 16383, 0, 1, 2])
+    packet_data = {"CCSDS_SEQUENCE_COUNT": seq_counts, "CCSDS_APID": np.ones(len(seq_counts))}
+    with log.log_to_list() as log_list:
+        _inspect_primary_header_fields(packet_data)
+    assert [r.message for r in log_list] == []
+
+
+def test_check_primary_header_contents_seq_count_rollover_missing():
+    """A packet missing before a rollover is reported, and the rollover is not out of order."""
+    seq_counts = np.array([16380, 16382, 16383, 0, 1])
+    packet_data = {"CCSDS_SEQUENCE_COUNT": seq_counts, "CCSDS_APID": np.ones(len(seq_counts))}
+    with log.log_to_list() as log_list:
+        _inspect_primary_header_fields(packet_data)
+    assert [r.message for r in log_list] == ["Missing packets found [16381]."]
+
+
+def test_check_primary_header_contents_seq_count_rollover_skips_zero():
+    """A packet missing at the rollover itself (0) is reported as missing."""
+    seq_counts = np.array([16382, 16383, 1, 2])
+    packet_data = {"CCSDS_SEQUENCE_COUNT": seq_counts, "CCSDS_APID": np.ones(len(seq_counts))}
+    with log.log_to_list() as log_list:
+        _inspect_primary_header_fields(packet_data)
+    assert [r.message for r in log_list] == ["Missing packets found [0]."]
