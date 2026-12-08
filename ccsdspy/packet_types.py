@@ -472,6 +472,33 @@ class VariableLength(_BasePacket):
         )
 
 
+_SEQUENCE_COUNT_MODULUS = 2**14  # CCSDS_SEQUENCE_COUNT is a 14-bit unsigned integer
+
+
+def _unwrap_sequence_count(seq_counts):
+    """Unwrap the 14-bit sequence count so that rollovers keep increasing.
+
+    A drop of more than half the modulus (e.g. 16383 -> 0, or 16383 -> 1 when
+    packet 0 is missing) is treated as a rollover and the following values are
+    offset by the modulus. Smaller drops are left alone, so they are still
+    reported as out of order.
+
+    Parameters
+    ----------
+    seq_counts : numpy.ndarray
+        CCSDS_SEQUENCE_COUNT values in file order.
+
+    Returns
+    -------
+    numpy.ndarray
+        Integer array of the same length with rollovers unwrapped.
+    """
+    seq_counts = np.asarray(seq_counts).astype(np.int64)
+    rollovers = np.diff(seq_counts) < -(_SEQUENCE_COUNT_MODULUS // 2)
+    offsets = np.concatenate(([0], np.cumsum(rollovers))) * _SEQUENCE_COUNT_MODULUS
+    return seq_counts + offsets
+
+
 def _inspect_primary_header_fields(packet_arrays, specified_apid=None):
     """Inspects the primary header fields.
 
@@ -500,10 +527,11 @@ def _inspect_primary_header_fields(packet_arrays, specified_apid=None):
     logging warning
        If APID is specified in packet metadata but APIDs read don't match
     """
-    seq_counts = packet_arrays["CCSDS_SEQUENCE_COUNT"]
+    seq_counts = _unwrap_sequence_count(packet_arrays["CCSDS_SEQUENCE_COUNT"])
     start, end = seq_counts[0], seq_counts[-1]
     missing_elements = sorted(set(range(start, end + 1)).difference(seq_counts))
     if len(missing_elements) != 0:
+        missing_elements = [int(m) % _SEQUENCE_COUNT_MODULUS for m in missing_elements]
         log.warning(f"Missing packets found {missing_elements}.")
 
     if not np.all(seq_counts == np.sort(seq_counts)):
