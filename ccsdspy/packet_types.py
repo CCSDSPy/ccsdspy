@@ -531,7 +531,7 @@ def _inspect_primary_header_fields(packet_arrays, specified_apid=None):
     start, end = seq_counts[0], seq_counts[-1]
     missing_elements = sorted(set(range(start, end + 1)).difference(seq_counts))
     if len(missing_elements) != 0:
-        missing_elements = [int(m) % _SEQUENCE_COUNT_MODULUS for m in missing_elements]
+        missing_elements = (np.array(missing_elements) % _SEQUENCE_COUNT_MODULUS).tolist()
         log.warning(f"Missing packets found {missing_elements}.")
 
     if not np.all(seq_counts == np.sort(seq_counts)):
