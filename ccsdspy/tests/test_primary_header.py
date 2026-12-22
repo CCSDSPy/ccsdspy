@@ -233,7 +233,6 @@ def test_check_primary_header_contents_wrong_apid(caplog):
     assert "999" in log_list[1].message
 
 
-
 @pytest.mark.parametrize(
     "seq_counts, expected_messages",
     [
