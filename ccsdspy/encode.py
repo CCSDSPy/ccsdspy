@@ -149,6 +149,18 @@ DATA_TYPE_CCSDSPY_TO_BITSTRUCT = {"str": "u", "int": "s", "uint": "u", "float": 
 PRIMARY_HEADER_FMT_BITSTRUCT = "u3u1u1u11u2u14u16"
 
 
+def _packet_length_field(pack_format):
+    """The CCSDS packet length field stores the data length in bytes minus one."""
+    body_bits = bitstruct.calcsize(pack_format) - bitstruct.calcsize(PRIMARY_HEADER_FMT_BITSTRUCT)
+    body_bytes, remainder = divmod(body_bits, BITS_PER_BYTE)
+    if remainder:
+        raise ValueError(
+            f"Packet body is {body_bits} bits long and must be a multiple of {BITS_PER_BYTE} bits. "
+            f"Add {BITS_PER_BYTE - remainder} fill bits."
+        )
+    return body_bytes - 1
+
+
 def _encode_fixed_length(
     fields, expand_fields, field_arrays, pkt_type, apid, sec_header_flag, seq_flag
 ):
@@ -195,9 +207,7 @@ def _encode_fixed_length(
         data_type_code = DATA_TYPE_CCSDSPY_TO_BITSTRUCT[field._data_type]
         pack_format += data_type_code + str(field._bit_length)
 
-    packet_body_length_bits = bitstruct.calcsize(pack_format)
-    packet_body_length_bits -= bitstruct.calcsize(PRIMARY_HEADER_FMT_BITSTRUCT)
-    primary_header_packet_length = int(packet_body_length_bits / BITS_PER_BYTE - 1)
+    primary_header_packet_length = _packet_length_field(pack_format)
 
     # Loop through packets and pack values for use with bitstruct.pack(). These
     # start with the primary header values list, and then values for each field
@@ -275,9 +285,7 @@ def _encode_variable_length(
             pack_format += item_format * field_num_items
 
         # Generate list of the values which correspond to the pack format string
-        packet_body_length_bits = bitstruct.calcsize(pack_format)
-        packet_body_length_bits -= bitstruct.calcsize(PRIMARY_HEADER_FMT_BITSTRUCT)
-        primary_header_packet_length = int(packet_body_length_bits / BITS_PER_BYTE - 1)
+        primary_header_packet_length = _packet_length_field(pack_format)
 
         pack_values = [
             0,

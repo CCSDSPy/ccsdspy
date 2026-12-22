@@ -13,6 +13,24 @@ from ccsdspy import log
 
 
 @pytest.mark.parametrize("packet_class", [FixedLength, VariableLength])
+def test_to_file_rejects_unaligned_packet_body(packet_class, tmp_path):
+    """A byte count in the primary header cannot represent a nine-bit body (#164)."""
+    packet = packet_class(
+        [
+            PacketField(name="DATA", data_type="uint", bit_length=8),
+            PacketField(name="FLAG", data_type="uint", bit_length=1),
+        ]
+    )
+    output_path = tmp_path / "unaligned.bin"
+    data = {"DATA": np.array([42]), "FLAG": np.array([1])}
+
+    with pytest.raises(ValueError, match="9 bits"):
+        packet.to_file(output_path, pkt_type=0, apid=42, sec_header_flag=0, seq_flag=3, data=data)
+
+    assert not output_path.exists()
+
+
+@pytest.mark.parametrize("packet_class", [FixedLength, VariableLength])
 def test_to_file_encodes_fill_fields(packet_class, tmp_path):
     """Fill fields should encode as zero-valued padding bits.
 

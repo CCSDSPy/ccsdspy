@@ -291,7 +291,7 @@ class FixedLength(_BasePacket):
         Raises
         ------
         ValueError
-            If the number of elements in the data values are not the same.
+            If the data arrays have different lengths or a packet body is not byte-aligned.
         """
 
         return _to_file(
@@ -464,7 +464,7 @@ class VariableLength(_BasePacket):
         Raises
         ------
         ValueError
-            If the number of elements in the data values are not the same.
+            If the data arrays have different lengths or a packet body is not byte-aligned.
         """
 
         return _to_file(
@@ -1038,7 +1038,7 @@ def _to_file(
     Raises
     ------
     ValueError
-      if the arrays in the data dictionary are not all the same length
+      if the data arrays have different lengths or a packet body is not byte-aligned
     """
     # Expand array fields for encoding
     expand_fields, expand_history = _expand_array_fields(fields)
