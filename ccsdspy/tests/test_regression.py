@@ -33,6 +33,8 @@ def test_to_file_rejects_unaligned_packet_body(packet_class, tmp_path):
 def test_to_file_encodes_arrays_sized_by_another_field(tmp_path):
     """Loading and rewriting a file keeps every element of arrays which have
     their size set by another field, and the fields after them.
+
+    See: https://github.com/CCSDSPy/ccsdspy/pull/173
     """
     packet = VariableLength(
         [
@@ -63,7 +65,10 @@ def test_to_file_encodes_arrays_sized_by_another_field(tmp_path):
 
 
 def test_to_file_encodes_empty_array_sized_by_another_field(tmp_path):
-    """An array of size zero adds no bytes to the packet."""
+    """An array of size zero adds no bytes to the packet.
+
+    See: https://github.com/CCSDSPy/ccsdspy/pull/173
+    """
     packet = VariableLength(
         [
             PacketField(name="SIZE", data_type="uint", bit_length=8),
