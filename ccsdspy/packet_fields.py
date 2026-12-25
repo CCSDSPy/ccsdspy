@@ -53,6 +53,8 @@ class PacketField:
             raise TypeError("data_type parameter must be a str")
         if not isinstance(bit_length, (int, np.integer)):
             raise TypeError("bit_length parameter must be an int")
+        if bit_length <= 0:
+            raise ValueError("bit_length parameter must be a positive integer")
         if not (bit_offset is None or isinstance(bit_offset, (int, np.integer))):
             raise TypeError("bit_offset parameter must be an int")
         if not (description is None or isinstance(description, str)):
@@ -68,6 +70,13 @@ class PacketField:
             byte_order_parse = byte_order
             byte_order_post = None
         elif valid_custom_byte_order:
+            # A custom order names byte positions, counted from 1. An empty
+            # string, a zero, or a repeated position cannot describe one.
+            if not byte_order or "0" in byte_order or len(set(byte_order)) != len(byte_order):
+                raise ValueError(
+                    f"byte_order {byte_order!r} is not a valid custom byte order; "
+                    "use distinct digits starting at 1, such as '4321' or '2143'"
+                )
             byte_order_parse = "big"
             byte_order_post = byte_order
         else:
