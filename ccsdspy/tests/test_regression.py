@@ -30,6 +30,60 @@ def test_to_file_rejects_unaligned_packet_body(packet_class, tmp_path):
     assert not output_path.exists()
 
 
+def test_to_file_encodes_arrays_sized_by_another_field(tmp_path):
+    """Loading and rewriting a file keeps every element of arrays which have
+    their size set by another field, and the fields after them.
+    """
+    packet = VariableLength(
+        [
+            PacketField(name="data1_len", data_type="uint", bit_length=8),
+            PacketArray(name="data1", data_type="uint", bit_length=16, array_shape="data1_len"),
+            PacketField(name="data2_len", data_type="uint", bit_length=8),
+            PacketArray(name="data2", data_type="uint", bit_length=16, array_shape="data2_len"),
+            PacketField(name="footer", data_type="uint", bit_length=16),
+        ]
+    )
+    dir_path = os.path.dirname(os.path.realpath(__file__))
+    input_path = os.path.join(
+        dir_path, "data", "var_length", "var_length_packets_double_varfield_with_footer.bin"
+    )
+    output_path = tmp_path / "rewritten.bin"
+
+    packet.to_file(
+        output_path,
+        pkt_type=0,
+        apid=226,
+        sec_header_flag=0,
+        seq_flag=0,
+        data=packet.load(input_path),
+    )
+
+    expected = utils.split_packet_bytes(input_path, include_primary_header=False)
+    assert utils.split_packet_bytes(output_path, include_primary_header=False) == expected
+
+
+def test_to_file_encodes_empty_array_sized_by_another_field(tmp_path):
+    """An array of size zero adds no bytes to the packet."""
+    packet = VariableLength(
+        [
+            PacketField(name="SIZE", data_type="uint", bit_length=8),
+            PacketArray(name="DATA", data_type="uint", bit_length=8, array_shape="SIZE"),
+            PacketField(name="FOOTER", data_type="uint", bit_length=8),
+        ]
+    )
+    output_path = tmp_path / "empty-array.bin"
+    data = {
+        "SIZE": np.array([2, 0], dtype=np.uint8),
+        "DATA": [np.array([10, 11], dtype=np.uint8), np.array([], dtype=np.uint8)],
+        "FOOTER": np.array([0xAA, 0xBB], dtype=np.uint8),
+    }
+
+    packet.to_file(output_path, pkt_type=0, apid=42, sec_header_flag=0, seq_flag=3, data=data)
+
+    packet_bodies = utils.split_packet_bytes(output_path, include_primary_header=False)
+    assert packet_bodies == [bytes([2, 10, 11, 0xAA]), bytes([0, 0xBB])]
+
+
 @pytest.mark.parametrize("packet_class", [FixedLength, VariableLength])
 def test_to_file_encodes_fill_fields(packet_class, tmp_path):
     """Fill fields should encode as zero-valued padding bits.

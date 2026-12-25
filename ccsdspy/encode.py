@@ -276,7 +276,8 @@ def _encode_variable_length(
         pack_format = PRIMARY_HEADER_FMT_BITSTRUCT
 
         for field in expand_fields:
-            if field._field_type == "array" and field._array_shape == "expand":
+            if isinstance(field._array_shape, str):
+                # Either "expand" or the name of the field holding the size
                 field_num_items = len(packet_field_values[field._name])
             else:
                 field_num_items = 1
