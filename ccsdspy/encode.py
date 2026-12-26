@@ -237,7 +237,8 @@ def _encode_fixed_length(
                     val = val.item()
                 pack_values.append(val)
             elif field._field_type == "array":
-                pack_values.extend(field_arrays_encoded[field._name][packet_num].flatten().tolist())
+                val = field_arrays_encoded[field._name][packet_num]
+                pack_values.extend(val.flatten(order=field._array_order).tolist())
 
         # Add to packet stream using bitstruct.pack()
         packet_stream += bitstruct.pack(pack_format, *pack_values)
@@ -302,7 +303,9 @@ def _encode_variable_length(
             if field._field_type == "element":
                 pack_values.append(packet_field_values[field._name])
             elif field._field_type == "array" and field._array_shape != "expand":
-                pack_values += list(packet_field_values[field._name].flatten())
+                pack_values += list(
+                    packet_field_values[field._name].flatten(order=field._array_order)
+                )
             elif field._field_type == "array" and field._array_shape == "expand":
                 pack_values += list(packet_field_values[field._name])
 

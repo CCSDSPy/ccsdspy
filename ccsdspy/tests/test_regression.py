@@ -90,6 +90,38 @@ def test_to_file_encodes_empty_array_sized_by_another_field(tmp_path):
 
 
 @pytest.mark.parametrize("packet_class", [FixedLength, VariableLength])
+@pytest.mark.parametrize(
+    "array_order,expected_body",
+    [("C", [1, 2, 3, 4, 5, 6]), ("F", [1, 4, 2, 5, 3, 6])],
+)
+def test_to_file_uses_array_order(packet_class, array_order, expected_body, tmp_path):
+    """Array elements are written in the order set by array_order, so loading
+    the file returns the same array.
+
+    See: https://github.com/CCSDSPy/ccsdspy/pull/175
+    """
+    packet = packet_class(
+        [
+            PacketArray(
+                name="DATA",
+                data_type="uint",
+                bit_length=8,
+                array_shape=(2, 3),
+                array_order=array_order,
+            ),
+        ]
+    )
+    output_path = tmp_path / "array-order.bin"
+    data = {"DATA": np.array([[[1, 2, 3], [4, 5, 6]]], dtype=np.uint8)}
+
+    packet.to_file(output_path, pkt_type=0, apid=42, sec_header_flag=0, seq_flag=3, data=data)
+
+    packet_bodies = utils.split_packet_bytes(output_path, include_primary_header=False)
+    assert packet_bodies == [bytes(expected_body)]
+    np.testing.assert_array_equal(packet.load(output_path)["DATA"], data["DATA"])
+
+
+@pytest.mark.parametrize("packet_class", [FixedLength, VariableLength])
 def test_to_file_encodes_fill_fields(packet_class, tmp_path):
     """Fill fields should encode as zero-valued padding bits.
 
