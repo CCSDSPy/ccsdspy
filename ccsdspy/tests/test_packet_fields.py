@@ -105,3 +105,21 @@ def test_PacketArray_sets_default_data_type_expanding():
     # checks rejects data type set thats not uint (when expanding)
     with pytest.raises(ValueError):
         PacketArray(name="mnemonic", bit_length=1, data_type="fill", array_shape="expand")
+
+
+@pytest.mark.parametrize("bit_length", [0, -1, -8])
+def test_PacketField_rejects_non_positive_bit_length(bit_length):
+    with pytest.raises(ValueError, match="positive integer"):
+        PacketField(name="mnemonic", data_type="uint", bit_length=bit_length)
+
+
+@pytest.mark.parametrize("byte_order", ["", "0", "10", "1111", "4322"])
+def test_PacketField_rejects_invalid_custom_byte_order(byte_order):
+    with pytest.raises(ValueError, match="custom byte order"):
+        PacketField(name="mnemonic", data_type="uint", bit_length=32, byte_order=byte_order)
+
+
+@pytest.mark.parametrize("byte_order", ["big", "little", "4321", "2143", "321"])
+def test_PacketField_accepts_valid_byte_order(byte_order):
+    field = PacketField(name="mnemonic", data_type="uint", bit_length=32, byte_order=byte_order)
+    assert field.byte_order == byte_order
