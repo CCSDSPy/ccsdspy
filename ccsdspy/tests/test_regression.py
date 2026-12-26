@@ -121,6 +121,48 @@ def test_to_file_encodes_fill_fields(packet_class, tmp_path):
     assert packet_bytes[7:] == bytes(64)
 
 
+@pytest.mark.parametrize("packet_class", [FixedLength, VariableLength])
+def test_to_file_uses_seq_count(packet_class, tmp_path):
+    """The sequence count of the packets starts at the seq_count argument.
+
+    See: https://github.com/CCSDSPy/ccsdspy/pull/176
+    """
+    packet = packet_class([PacketField(name="DATA", data_type="uint", bit_length=8)])
+    output_path = tmp_path / "seq-count.bin"
+
+    packet.to_file(
+        output_path,
+        pkt_type=0,
+        apid=42,
+        sec_header_flag=0,
+        seq_flag=3,
+        data={"DATA": np.array([7, 8, 9])},
+        seq_count=100,
+    )
+
+    result = packet.load(output_path, include_primary_header=True)
+    assert result["CCSDS_SEQUENCE_COUNT"].tolist() == [100, 101, 102]
+    assert result["DATA"].tolist() == [7, 8, 9]
+
+
+@pytest.mark.parametrize("packet_class", [FixedLength, VariableLength])
+def test_to_file_sequence_count_rollover(packet_class, tmp_path):
+    """The sequence count is a 14-bit field, so it starts over at zero after
+    16383 and a file can hold more than 16384 packets.
+
+    See: https://github.com/CCSDSPy/ccsdspy/pull/176
+    """
+    packet = packet_class([PacketField(name="DATA", data_type="uint", bit_length=16)])
+    output_path = tmp_path / "rollover.bin"
+    data = {"DATA": np.arange(16386)}
+
+    packet.to_file(output_path, pkt_type=0, apid=42, sec_header_flag=0, seq_flag=3, data=data)
+
+    result = packet.load(output_path, include_primary_header=True)
+    assert result["CCSDS_SEQUENCE_COUNT"].tolist() == [*range(16384), 0, 1]
+    np.testing.assert_array_equal(result["DATA"], data["DATA"])
+
+
 @pytest.mark.parametrize("pkt_class", [FixedLength, VariableLength])
 def test_odd_length_neg_ints(pkt_class):
     """This fixes an issue with odd-length integers being negative (odd length

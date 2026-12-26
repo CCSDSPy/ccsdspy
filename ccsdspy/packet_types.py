@@ -279,7 +279,7 @@ class FixedLength(_BasePacket):
         seq_flag : uint
             For the CCSDS primary header, set to 1 if the data is a continuation segment, set to 0 if it contains the first or only segment of data.
         seq_count : uint
-            For the CCSDS primary header, the start sequence number for the packets
+            For the CCSDS primary header, the start sequence number for the packets. The count goes up by one for each packet and starts over at zero after 16383.
         data : dict
             The data to add to the file where the keys must match the packet field names and values are `~numpy.ndarray` of the same length.
 
@@ -295,7 +295,15 @@ class FixedLength(_BasePacket):
         """
 
         return _to_file(
-            file, self._fields, data, pkt_type, apid, sec_header_flag, seq_flag, "fixed_length"
+            file,
+            self._fields,
+            data,
+            pkt_type,
+            apid,
+            sec_header_flag,
+            seq_flag,
+            seq_count,
+            "fixed_length",
         )
 
 
@@ -434,7 +442,7 @@ class VariableLength(_BasePacket):
 
         return packet_arrays
 
-    def to_file(self, file, pkt_type, apid, sec_header_flag, seq_flag, data):
+    def to_file(self, file, pkt_type, apid, sec_header_flag, seq_flag, data, seq_count=0):
         """Encode a file containing a sequence of packet fields.
         For more information about the CCSDS primary header see :ref:`ccsds_standard`.
 
@@ -451,7 +459,7 @@ class VariableLength(_BasePacket):
         seq_flag : uint
             For the CCSDS primary header, set to 1 if the data is a continuation segment, set to 0 if it contains the first or only segment of data.
         seq_count : uint
-            For the CCSDS primary header, the start sequence number for the packets
+            For the CCSDS primary header, the start sequence number for the packets. The count goes up by one for each packet and starts over at zero after 16383.
         data : dict
             The data to add to the file where the keys must match the packet field names and values are `~numpy.ndarray` except for variable length fields which must be lists.
             The number of elements must be the same.
@@ -468,7 +476,15 @@ class VariableLength(_BasePacket):
         """
 
         return _to_file(
-            file, self._fields, data, pkt_type, apid, sec_header_flag, seq_flag, "variable_length"
+            file,
+            self._fields,
+            data,
+            pkt_type,
+            apid,
+            sec_header_flag,
+            seq_flag,
+            seq_count,
+            "variable_length",
         )
 
 
@@ -1006,6 +1022,7 @@ def _to_file(
     apid: int,
     sec_header_flag: bool,
     seq_flag: bool,
+    seq_count: int,
     decoder_name,
 ):
     """Encode a file-like object containing a sequence of these packets.
@@ -1027,6 +1044,9 @@ def _to_file(
         Secondary header flag as defined in the CCSDS header.
     seq_flag : bool
         The sequence flag as defined in the CCSDS primary header.
+    seq_count : int
+        The sequence count of the first packet. It goes up by one for each packet
+        and starts over at zero after 16383.
     decoder_name: {'fixed_length', 'variable_length'}
        String identifying which decoder to use.
 
@@ -1046,11 +1066,11 @@ def _to_file(
     # Use the encode module functions which handle byte order properly
     if decoder_name == "fixed_length":
         packets = _encode_fixed_length(
-            fields, expand_fields, data, pkt_type, apid, sec_header_flag, seq_flag
+            fields, expand_fields, data, pkt_type, apid, sec_header_flag, seq_flag, seq_count
         )
     elif decoder_name == "variable_length":
         packets = _encode_variable_length(
-            fields, expand_fields, data, pkt_type, apid, sec_header_flag, seq_flag
+            fields, expand_fields, data, pkt_type, apid, sec_header_flag, seq_flag, seq_count
         )
     else:
         raise ValueError(f"Unknown decoder_name: {decoder_name}")
