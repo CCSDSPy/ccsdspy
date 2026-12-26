@@ -98,7 +98,7 @@ def test_to_file_uses_array_order(packet_class, array_order, expected_body, tmp_
     """Array elements are written in the order set by array_order, so loading
     the file returns the same array.
 
-    See: PR_URL_HERE
+    See: https://github.com/CCSDSPy/ccsdspy/pull/175
     """
     packet = packet_class(
         [
