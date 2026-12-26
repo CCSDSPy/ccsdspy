@@ -142,7 +142,7 @@ def test_to_file_uses_byte_order_of_floats(
     """Floats are written in the byte order of their field, so loading the file
     returns the same values.
 
-    See: https://github.com/CCSDSPy/ccsdspy/pull/NUMBER
+    See: https://github.com/CCSDSPy/ccsdspy/pull/177
     """
     packet = packet_class(
         [
