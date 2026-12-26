@@ -231,3 +231,22 @@ def test_check_primary_header_contents_wrong_apid(caplog):
     assert "48" in log_list[0].message
     assert "58" in log_list[0].message
     assert "999" in log_list[1].message
+
+
+@pytest.mark.parametrize(
+    "seq_counts, expected_messages",
+    [
+        # A 14-bit sequence count that rolls over to 0 is in order and complete.
+        ([16380, 16381, 16382, 16383, 0, 1, 2], []),
+        # A packet missing before a rollover is reported, and the rollover is not out of order.
+        ([16380, 16382, 16383, 0, 1], ["Missing packets found [16381]."]),
+        # A packet missing at the rollover itself (0) is reported as missing.
+        ([16382, 16383, 1, 2], ["Missing packets found [0]."]),
+    ],
+)
+def test_check_primary_header_contents_seq_count_rollover(seq_counts, expected_messages):
+    seq_counts = np.array(seq_counts)
+    packet_data = {"CCSDS_SEQUENCE_COUNT": seq_counts, "CCSDS_APID": np.ones(len(seq_counts))}
+    with log.log_to_list() as log_list:
+        _inspect_primary_header_fields(packet_data)
+    assert [r.message for r in log_list] == expected_messages

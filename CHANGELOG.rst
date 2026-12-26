@@ -1,6 +1,10 @@
 Notable changes to this project will be documented in this file.
 The format is based on `Keep a Changelog <https://keepachangelog.com/en/1.0.0/>`__.
 
+Unreleased
+==========
+  * Primary header validation now handles the 14-bit `CCSDS_SEQUENCE_COUNT` rolling over to 0: an in-order rollover no longer warns about out-of-order packets, and packets missing across a rollover are reported (`Issue #170 <https://github.com/CCSDSPy/ccsdspy/issues/170>`_)
+
 Version 2.1.0 - 2026-10-28
 ==========================
   * The function `utils.iter_packet_bytes()` now supports reading from blocking binary streams, such as from a socket. The user is responsibile for aligning the stream so that reading starts at the beginning of a packet. See an example at :doc:`/user-guide/utils`.
