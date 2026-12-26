@@ -125,7 +125,7 @@ def test_to_file_encodes_fill_fields(packet_class, tmp_path):
 def test_to_file_uses_seq_count(packet_class, tmp_path):
     """The sequence count of the packets starts at the seq_count argument.
 
-    See: https://github.com/CCSDSPy/ccsdspy/pull/PR_NUMBER
+    See: https://github.com/CCSDSPy/ccsdspy/pull/176
     """
     packet = packet_class([PacketField(name="DATA", data_type="uint", bit_length=8)])
     output_path = tmp_path / "seq-count.bin"
@@ -150,7 +150,7 @@ def test_to_file_sequence_count_rollover(packet_class, tmp_path):
     """The sequence count is a 14-bit field, so it starts over at zero after
     16383 and a file can hold more than 16384 packets.
 
-    See: https://github.com/CCSDSPy/ccsdspy/pull/PR_NUMBER
+    See: https://github.com/CCSDSPy/ccsdspy/pull/176
     """
     packet = packet_class([PacketField(name="DATA", data_type="uint", bit_length=16)])
     output_path = tmp_path / "rollover.bin"
