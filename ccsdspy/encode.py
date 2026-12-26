@@ -8,7 +8,7 @@ format strings, and the function bistruct.pack() is used.
 import bitstruct
 import numpy as np
 
-from .constants import BITS_PER_BYTE
+from .constants import BITS_PER_BYTE, SEQUENCE_COUNT_MODULUS
 
 
 def _apply_custom_byte_order(val_bytes, byte_order_str):
@@ -162,7 +162,7 @@ def _packet_length_field(pack_format):
 
 
 def _encode_fixed_length(
-    fields, expand_fields, field_arrays, pkt_type, apid, sec_header_flag, seq_flag
+    fields, expand_fields, field_arrays, pkt_type, apid, sec_header_flag, seq_flag, seq_count
 ):
     """Encode a sequence of fields and accompanying field arrays into a binary
     stream of packets. This is the variant for fixed length packets.
@@ -223,7 +223,7 @@ def _encode_fixed_length(
             sec_header_flag,
             apid,
             seq_flag,
-            packet_num,
+            (int(seq_count) + packet_num) % SEQUENCE_COUNT_MODULUS,
             primary_header_packet_length,
         ]
 
@@ -246,7 +246,7 @@ def _encode_fixed_length(
 
 
 def _encode_variable_length(
-    fields, expand_fields, field_arrays, pkt_type, apid, sec_header_flag, seq_flag
+    fields, expand_fields, field_arrays, pkt_type, apid, sec_header_flag, seq_flag, seq_count
 ):
     """Encode a sequence of fields and accompanying field arrays into a binary
     stream of packets. This is the variant for variable length packets.
@@ -294,7 +294,7 @@ def _encode_variable_length(
             sec_header_flag,
             apid,
             seq_flag,
-            packet_num,
+            (int(seq_count) + packet_num) % SEQUENCE_COUNT_MODULUS,
             primary_header_packet_length,
         ]
 
