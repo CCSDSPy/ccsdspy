@@ -39,6 +39,15 @@ def _apply_custom_byte_order(val_bytes, byte_order_str):
     return bytes([val_bytes[i] for i in indices])
 
 
+def _is_reordered_float(field):
+    """Whether the field is a float with a byte order other than big endian.
+
+    Reordered floats are packed as unsigned integers holding the reordered bytes, as
+    bitstruct always writes floats in big endian.
+    """
+    return field._data_type == "float" and field._byte_order != "big"
+
+
 def _prepare_field_for_encoding(field, data, packet_num):
     """Prepare field data for encoding by applying byte order transformations.
 
@@ -63,12 +72,17 @@ def _prepare_field_for_encoding(field, data, packet_num):
     if field._data_type in ("str", "fill"):
         return data
 
-    # Float types are handled by bitstruct format string, no pre-processing needed
-    if field._data_type == "float":
+    # Big endian floats are handled by bitstruct format string, no pre-processing needed
+    if field._data_type == "float" and not _is_reordered_float(field):
         return data
 
-    # Handle int and uint types with byte order
-    if field._data_type in ("int", "uint"):
+    # Handle int, uint and float types with byte order
+    if field._data_type in ("int", "uint", "float"):
+        if field._data_type == "float":
+            # Reorder the bytes of the float through an unsigned integer with the same bits
+            num_bytes = field._bit_length // BITS_PER_BYTE
+            data = np.asarray(data, dtype=f">f{num_bytes}").view(f">u{num_bytes}")
+
         # Convert to numpy array for consistent handling
         if not isinstance(data, np.ndarray):
             data = np.array(data)
@@ -149,6 +163,12 @@ DATA_TYPE_CCSDSPY_TO_BITSTRUCT = {"str": "u", "int": "s", "uint": "u", "float": 
 PRIMARY_HEADER_FMT_BITSTRUCT = "u3u1u1u11u2u14u16"
 
 
+def _field_format(field):
+    """Get the bitstruct format string for a single element of the field."""
+    data_type = "uint" if _is_reordered_float(field) else field._data_type
+    return DATA_TYPE_CCSDSPY_TO_BITSTRUCT[data_type] + str(field._bit_length)
+
+
 def _packet_length_field(pack_format):
     """The CCSDS packet length field stores the data length in bytes minus one."""
     body_bits = bitstruct.calcsize(pack_format) - bitstruct.calcsize(PRIMARY_HEADER_FMT_BITSTRUCT)
@@ -182,7 +202,9 @@ def _encode_fixed_length(
                 encoded_val = _prepare_field_for_encoding(field, field_data[packet_num], packet_num)
                 encoded_values.append(encoded_val)
             # Preserve the original dtype to avoid unwanted float conversion for large integers
-            field_arrays_encoded[field._name] = np.array(encoded_values, dtype=field_data.dtype)
+            # (reordered floats are integers by now)
+            dtype = np.uint64 if _is_reordered_float(field) else field_data.dtype
+            field_arrays_encoded[field._name] = np.array(encoded_values, dtype=dtype)
         elif field._field_type == "array":
             # For array fields, process each packet's array
             encoded_arrays = []
@@ -204,8 +226,7 @@ def _encode_fixed_length(
     pack_format = PRIMARY_HEADER_FMT_BITSTRUCT
 
     for field in expand_fields:
-        data_type_code = DATA_TYPE_CCSDSPY_TO_BITSTRUCT[field._data_type]
-        pack_format += data_type_code + str(field._bit_length)
+        pack_format += _field_format(field)
 
     primary_header_packet_length = _packet_length_field(pack_format)
 
@@ -283,8 +304,7 @@ def _encode_variable_length(
             else:
                 field_num_items = 1
 
-            item_format = DATA_TYPE_CCSDSPY_TO_BITSTRUCT[field._data_type] + str(field._bit_length)
-            pack_format += item_format * field_num_items
+            pack_format += _field_format(field) * field_num_items
 
         # Generate list of the values which correspond to the pack format string
         primary_header_packet_length = _packet_length_field(pack_format)

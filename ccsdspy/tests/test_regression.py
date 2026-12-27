@@ -122,6 +122,58 @@ def test_to_file_uses_array_order(packet_class, array_order, expected_body, tmp_
 
 
 @pytest.mark.parametrize("packet_class", [FixedLength, VariableLength])
+@pytest.mark.parametrize(
+    "bit_length,byte_order,expected_body",
+    [
+        # 1.5, 2.0, -4.0 in each byte order
+        (16, "big", "3e00 4000 c400"),
+        (16, "little", "003e 0040 00c4"),
+        (32, "big", "3fc00000 40000000 c0800000"),
+        (32, "little", "0000c03f 00000040 000080c0"),
+        (32, "4321", "0000c03f 00000040 000080c0"),
+        (32, "2143", "c03f0000 00400000 80c00000"),
+        (64, "big", "3ff8000000000000 4000000000000000 c010000000000000"),
+        (64, "little", "000000000000f83f 0000000000000040 00000000000010c0"),
+    ],
+)
+def test_to_file_uses_byte_order_of_floats(
+    packet_class, bit_length, byte_order, expected_body, tmp_path
+):
+    """Floats are written in the byte order of their field, so loading the file
+    returns the same values.
+
+    See: https://github.com/CCSDSPy/ccsdspy/pull/177
+    """
+    packet = packet_class(
+        [
+            PacketField(
+                name="ELEMENT", data_type="float", bit_length=bit_length, byte_order=byte_order
+            ),
+            PacketArray(
+                name="ARRAY",
+                data_type="float",
+                bit_length=bit_length,
+                array_shape=2,
+                byte_order=byte_order,
+            ),
+        ]
+    )
+    output_path = tmp_path / "float-byte-order.bin"
+    data = {
+        "ELEMENT": np.array([1.5, np.inf]),
+        "ARRAY": np.array([[2.0, -4.0], [np.nan, 0.5]]),
+    }
+
+    packet.to_file(output_path, pkt_type=0, apid=42, sec_header_flag=0, seq_flag=3, data=data)
+
+    packet_bodies = utils.split_packet_bytes(output_path, include_primary_header=False)
+    assert packet_bodies[0] == bytes.fromhex(expected_body)
+    result = packet.load(output_path)
+    np.testing.assert_array_equal(result["ELEMENT"], data["ELEMENT"])
+    np.testing.assert_array_equal(result["ARRAY"], data["ARRAY"])
+
+
+@pytest.mark.parametrize("packet_class", [FixedLength, VariableLength])
 def test_to_file_encodes_fill_fields(packet_class, tmp_path):
     """Fill fields should encode as zero-valued padding bits.
 
