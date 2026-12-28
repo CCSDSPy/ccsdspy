@@ -4,6 +4,7 @@ The format is based on `Keep a Changelog <https://keepachangelog.com/en/1.0.0/>`
 Unreleased
 ==========
   * Primary header validation now handles the 14-bit `CCSDS_SEQUENCE_COUNT` rolling over to 0: an in-order rollover no longer warns about out-of-order packets, and packets missing across a rollover are reported (`Issue #170 <https://github.com/CCSDSPy/ccsdspy/issues/170>`_)
+  * Variable length arrays (`array_shape="expand"` or sized by another field) with elements that are not 8, 16, 32 or 64 bits long, such as 12 or 24 bits, are now decoded correctly. Previously they were returned with wrong values or raised an error.
 
 Version 2.1.0 - 2026-10-28
 ==========================
