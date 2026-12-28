@@ -119,6 +119,44 @@ def _swap_little_endian(arr, bit_length):
         arr >>= BITS_PER_BYTE * extra_bytes
 
 
+def _unpack_array_elements(file_bytes, start_bit, bit_length, num_elements):
+    """Read consecutive elements which do not line up with NumPy data types.
+
+    Used for variable length arrays with elements such as 12 or 24 bits, or
+    with a first element that does not start on a byte boundary.
+
+    Parameters
+    ----------
+    file_bytes : array
+       A NumPy array of uint8 type, holding the bytes of the file to decode.
+    start_bit : int
+       Offset of the first element, in bits from the start of `file_bytes`.
+    bit_length : int
+       Number of bits in each element, at most 64.
+    num_elements : int
+       Number of elements to read.
+
+    Returns
+    -------
+    NumPy array of uint8 type. Each element takes 1, 2, 4 or 8 bytes, with its
+    value in the low bits, in big endian order.
+    """
+    start_byte, skip_bits = divmod(start_bit, BITS_PER_BYTE)
+    stop_bit = start_bit + num_elements * bit_length
+    stop_byte = math.ceil(stop_bit / BITS_PER_BYTE)
+
+    bits = np.unpackbits(file_bytes[start_byte:stop_byte])
+    bits = bits[skip_bits : skip_bits + num_elements * bit_length]
+    bits = bits.reshape((num_elements, bit_length))
+
+    nbytes = math.ceil(bit_length / BITS_PER_BYTE)
+    nbytes_final = {3: 4, 5: 8, 6: 8, 7: 8}.get(nbytes, nbytes)
+    padded = np.zeros((num_elements, nbytes_final * BITS_PER_BYTE), "u1")
+    padded[:, padded.shape[1] - bit_length :] = bits
+
+    return np.packbits(padded)
+
+
 def _decode_fixed_length(file_bytes, fields):
     """Decode a fixed length packet stream of a single APID.
 
@@ -402,8 +440,28 @@ def _decode_variable_length(file_bytes, fields):
                 start_byte = packet_start + int(bit_offsets_cur[field._name]) // BITS_PER_BYTE
 
             if isinstance(field._array_shape, str):
-                stop_byte = start_byte + int(bit_lengths_cur[field._name]) // BITS_PER_BYTE
-                field_raw_data = file_bytes[start_byte:stop_byte]
+                start_bit = int(bit_offsets_cur[field._name])
+
+                if start_bit % BITS_PER_BYTE == 0 and field._bit_length in (8, 16, 32, 64):
+                    stop_byte = start_byte + int(bit_lengths_cur[field._name]) // BITS_PER_BYTE
+                    field_raw_data = file_bytes[start_byte:stop_byte]
+                else:
+                    # Less than a byte can be left over after the last element of an
+                    # expanding array, as packets are a whole number of bytes.
+                    num_elements, extra_bits = divmod(bit_length, field._bit_length)
+
+                    if extra_bits >= BITS_PER_BYTE:
+                        raise ValueError(
+                            f"Field {field._name} spans {bit_length} bits, which is not a "
+                            f"whole number of {field._bit_length} bit elements"
+                        )
+
+                    field_raw_data = _unpack_array_elements(
+                        file_bytes,
+                        packet_start * BITS_PER_BYTE + start_bit,
+                        field._bit_length,
+                        num_elements,
+                    )
             else:
                 # Get field_raw_data, which are the bytes of the field as uint8 for this
                 # packet
@@ -546,7 +604,7 @@ def _varlength_intialize_field_arrays(fields, npackets):
     for i, field in enumerate(fields):
         # Number of bytes that the field spans in the file
         if isinstance(field._array_shape, str):
-            nbytes_file[field._name] = field._bit_length // BITS_PER_BYTE
+            nbytes_file[field._name] = math.ceil(field._bit_length / BITS_PER_BYTE)
         else:
             if i > 0 and isinstance(fields[i - 1]._array_shape, str):
                 # if preceding field is vairable length, we can assume this is byte
