@@ -551,6 +551,8 @@ def _make_truncation_test_stream(num_packets):
 def test_variable_length_leaves_out_truncated_last_packet(num_missing_bytes, caplog):
     """A last packet which is cut off is left out, instead of being returned as
     a packet with every field set to zero.
+
+    See: https://github.com/CCSDSPy/ccsdspy/pull/179
     """
     pkt = VariableLength(
         [
@@ -577,7 +579,10 @@ def test_variable_length_leaves_out_truncated_last_packet(num_missing_bytes, cap
 
 @pytest.mark.parametrize("pkt_class", [FixedLength, VariableLength])
 def test_load_only_truncated_packet(pkt_class):
-    """A file with nothing but a packet which is cut off loads as zero packets."""
+    """A file with nothing but a packet which is cut off loads as zero packets.
+
+    See: https://github.com/CCSDSPy/ccsdspy/pull/179
+    """
     pkt = pkt_class([PacketField(name="data", data_type="uint", bit_length=48)])
 
     result = pkt.load(io.BytesIO(_make_truncation_test_stream(1)[:-1]))
@@ -586,7 +591,10 @@ def test_load_only_truncated_packet(pkt_class):
 
 
 def test_validate_truncated_packet_without_false_warnings():
-    """utils.validate() reports the truncation, but no APID or order problems."""
+    """utils.validate() reports the truncation, but no APID or order problems.
+
+    See: https://github.com/CCSDSPy/ccsdspy/pull/179
+    """
     records = utils.validate(io.BytesIO(_make_truncation_test_stream(3)[:-1]))
 
     assert len(records) > 0
