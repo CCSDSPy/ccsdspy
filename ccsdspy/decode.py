@@ -381,6 +381,10 @@ def _decode_variable_length(file_bytes, fields):
         )
         log.warning(message)
 
+        # Leave out a last packet which is cut off, as the fixed length decoder does
+        if packet_starts and offset > len(file_bytes):
+            packet_starts.pop()
+
     npackets = len(packet_starts)
 
     # Initialize output dictionary of field arrays, their dtypes, and the offsets
@@ -394,8 +398,6 @@ def _decode_variable_length(file_bytes, fields):
         packet_nbytes = (
             int(file_bytes[packet_start + 4]) * 256 + int(file_bytes[packet_start + 5]) + 7
         )
-        if packet_start + packet_nbytes > len(file_bytes):
-            continue
 
         bit_offsets_cur = bit_offsets.copy()
         bit_lengths_cur = {}

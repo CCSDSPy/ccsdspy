@@ -3,6 +3,7 @@
 import io
 import os
 import shutil
+import struct
 
 import numpy as np
 import pytest
@@ -537,3 +538,64 @@ def test_split_readahead_primary_header_IndexError(num_garbage_bytes, caplog):
     utils.split_by_apid(new_path)
     assert caplog.records[0].levelname == "WARNING"
     assert caplog.records[0].message.count("File appears truncated") == 1
+
+
+def _make_truncation_test_stream(num_packets):
+    """Make a stream of 12 byte packets with the APID 100."""
+    return b"".join(
+        struct.pack(">HHHIH", 100, 0xC000 | i, 5, 1000 + i, 7 + i) for i in range(num_packets)
+    )
+
+
+@pytest.mark.parametrize("num_missing_bytes", range(0, 13))
+def test_variable_length_leaves_out_truncated_last_packet(num_missing_bytes, caplog):
+    """A last packet which is cut off is left out, instead of being returned as
+    a packet with every field set to zero.
+
+    See: https://github.com/CCSDSPy/ccsdspy/pull/179
+    """
+    pkt = VariableLength(
+        [
+            PacketField(name="time", data_type="uint", bit_length=32),
+            PacketArray(name="data", data_type="uint", bit_length=8, array_shape="expand"),
+        ]
+    )
+    stream = _make_truncation_test_stream(3)
+    stream = stream[: len(stream) - num_missing_bytes]
+
+    result = pkt.load(io.BytesIO(stream), include_primary_header=True)
+
+    expected = 3 if num_missing_bytes == 0 else 2
+    assert result["CCSDS_APID"].tolist() == [100, 100, 100][:expected]
+    assert result["CCSDS_SEQUENCE_COUNT"].tolist() == [0, 1, 2][:expected]
+    assert result["time"].tolist() == [1000, 1001, 1002][:expected]
+    assert [data.tolist() for data in result["data"]] == [[0, 7], [0, 8], [0, 9]][:expected]
+
+    # Only the truncation is reported, not multiple APIDs or a wrong order
+    messages = [record.message for record in caplog.records if record.levelname == "WARNING"]
+    assert len(messages) == (0 if num_missing_bytes in (0, 12) else 1)
+    assert all(message.startswith("File appears truncated") for message in messages)
+
+
+@pytest.mark.parametrize("pkt_class", [FixedLength, VariableLength])
+def test_load_only_truncated_packet(pkt_class):
+    """A file with nothing but a packet which is cut off loads as zero packets.
+
+    See: https://github.com/CCSDSPy/ccsdspy/pull/179
+    """
+    pkt = pkt_class([PacketField(name="data", data_type="uint", bit_length=48)])
+
+    result = pkt.load(io.BytesIO(_make_truncation_test_stream(1)[:-1]))
+
+    assert result["data"].tolist() == []
+
+
+def test_validate_truncated_packet_without_false_warnings():
+    """utils.validate() reports the truncation, but no APID or order problems.
+
+    See: https://github.com/CCSDSPy/ccsdspy/pull/179
+    """
+    records = utils.validate(io.BytesIO(_make_truncation_test_stream(3)[:-1]))
+
+    assert len(records) > 0
+    assert all(record.message.startswith("File appears truncated") for record in records)
