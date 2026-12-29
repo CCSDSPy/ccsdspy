@@ -543,6 +543,9 @@ def _inspect_primary_header_fields(packet_arrays, specified_apid=None):
     logging warning
        If APID is specified in packet metadata but APIDs read don't match
     """
+    if len(packet_arrays["CCSDS_SEQUENCE_COUNT"]) == 0:
+        return None  # no complete packets to inspect
+
     seq_counts = _unwrap_sequence_count(packet_arrays["CCSDS_SEQUENCE_COUNT"])
     start, end = seq_counts[0], seq_counts[-1]
     missing_elements = sorted(set(range(start, end + 1)).difference(seq_counts))

@@ -5,6 +5,7 @@ Unreleased
 ==========
   * Primary header validation now handles the 14-bit `CCSDS_SEQUENCE_COUNT` rolling over to 0: an in-order rollover no longer warns about out-of-order packets, and packets missing across a rollover are reported (`Issue #170 <https://github.com/CCSDSPy/ccsdspy/issues/170>`_)
   * Variable length arrays (`array_shape="expand"` or sized by another field) with elements that are not 8, 16, 32 or 64 bits long, such as 12 or 24 bits, are now decoded correctly. Previously they were returned with wrong values or raised an error.
+  * A last packet which is cut off is now left out when loading with `VariableLength`, as it already was with `FixedLength`. Previously it was returned as a packet with every field set to zero, which also led to false warnings about multiple APIDs and out-of-order packets, including from `utils.validate()`.
 
 Version 2.1.0 - 2026-10-28
 ==========================
