@@ -624,6 +624,8 @@ def _make_converter_test_packet(pkt_class):
 def test_converters_with_same_input_field(pkt_class):
     """Every converted field is returned when several use the same input field or
     fields, instead of only the last one.
+
+    See: https://github.com/CCSDSPy/ccsdspy/pull/180
     """
     pkt = _make_converter_test_packet(pkt_class)
     pkt.add_converted_field("sensor", "celsius", converters.LinearConverter(0.5, -20))
@@ -650,7 +652,10 @@ def test_converters_with_same_input_field(pkt_class):
 @pytest.mark.parametrize("pkt_class", [FixedLength, VariableLength])
 @pytest.mark.parametrize("second_input", ["sensor", "fine"])
 def test_converters_with_same_output_field(pkt_class, second_input):
-    """Adding a converted field again under the same name replaces the first one."""
+    """Adding a converted field again under the same name replaces the first one.
+
+    See: https://github.com/CCSDSPy/ccsdspy/pull/180
+    """
     pkt = _make_converter_test_packet(pkt_class)
     pkt.add_converted_field("sensor", "converted", converters.LinearConverter(1, 1))
     pkt.add_converted_field(second_input, "converted", converters.LinearConverter(2, 0))
