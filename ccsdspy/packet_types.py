@@ -53,7 +53,7 @@ class _BasePacket:
         # List of PacketField instances
         self._fields = fields[:]
 
-        # Dictionary mapping input name to tuple (output_name: str, Converter instance)
+        # Dictionary mapping output name to tuple (input_names: tuple of str, Converter instance)
         self._converters = {}
 
         self._apid = apid
@@ -175,7 +175,7 @@ class _BasePacket:
                 f"{sorted(missing_fields)}"
             )
 
-        self._converters[input_field_names] = (output_field_name, converter)
+        self._converters[output_field_name] = (input_field_names, converter)
 
 
 class FixedLength(_BasePacket):
@@ -870,9 +870,9 @@ def _load(
        Path to file on the local file system, or file-like object
     fields : list of `ccsdspy.PacketField`
        Layout of packet fields contained in the definition.
-    converters : dict, str to tuple (str, Converter)
-       Dictionary of post-processing conversions. keys are input field names,
-       values are tuples of (output_field_name, Converter instance)
+    converters : dict, str to tuple (tuple of str, Converter)
+       Dictionary of post-processing conversions. keys are output field names,
+       values are tuples of (input_field_names, Converter instance)
     decoder_name: {'fixed_length', 'variable_length'}
        String identifying which decoder to use.
     include_primary_header: bool
@@ -932,9 +932,9 @@ def _apply_converters(field_arrays, converters):
     ----------
     field_arrays : dict of string to NumPy arrays
        The decoded packet field arrays without any post-processing applied
-    converters : dict, str to tuple (str, Converter)
-       Dictionary of post-processing conversions. keys are input field names,
-       values are tuples of (output_field_name, Converter instance)
+    converters : dict, str to tuple (tuple of str, Converter)
+       Dictionary of post-processing conversions. keys are output field names,
+       values are tuples of (input_field_names, Converter instance)
 
     Returns
     -------
@@ -944,7 +944,7 @@ def _apply_converters(field_arrays, converters):
     """
     converted = field_arrays.copy()
 
-    for input_field_names, (output_field_name, converter) in converters.items():
+    for output_field_name, (input_field_names, converter) in converters.items():
         # Collect list of input arrays to pass as *args to converter function
         input_arrays = []
 

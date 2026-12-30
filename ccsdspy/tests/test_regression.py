@@ -4,6 +4,7 @@ import io
 import os
 import shutil
 import struct
+from datetime import datetime, timedelta
 
 import numpy as np
 import pytest
@@ -599,3 +600,66 @@ def test_validate_truncated_packet_without_false_warnings():
 
     assert len(records) > 0
     assert all(record.message.startswith("File appears truncated") for record in records)
+
+
+def _make_converter_test_stream():
+    """Make a stream of three packets with a coarse time, a fine time and a sensor value."""
+    bodies = [struct.pack(">IHH", 100 + i, 500 * i, 10 * i) for i in range(3)]
+    return b"".join(
+        struct.pack(">HHH", 100, 0xC000 | i, len(body) - 1) + body for i, body in enumerate(bodies)
+    )
+
+
+def _make_converter_test_packet(pkt_class):
+    return pkt_class(
+        [
+            PacketField(name="coarse", data_type="uint", bit_length=32),
+            PacketField(name="fine", data_type="uint", bit_length=16),
+            PacketField(name="sensor", data_type="uint", bit_length=16),
+        ]
+    )
+
+
+@pytest.mark.parametrize("pkt_class", [FixedLength, VariableLength])
+def test_converters_with_same_input_field(pkt_class):
+    """Every converted field is returned when several use the same input field or
+    fields, instead of only the last one.
+
+    See: https://github.com/CCSDSPy/ccsdspy/pull/180
+    """
+    pkt = _make_converter_test_packet(pkt_class)
+    pkt.add_converted_field("sensor", "celsius", converters.LinearConverter(0.5, -20))
+    pkt.add_converted_field("sensor", "kelvin", converters.LinearConverter(0.5, 253.15))
+    pkt.add_converted_field("sensor", "hex", converters.StringifyBytesConverter("hex"))
+
+    units = ("seconds", "milliseconds")
+    epochs = {"utc": datetime(1970, 1, 1), "mission": datetime(2020, 1, 1)}
+    for name, epoch in epochs.items():
+        converter = converters.DatetimeConverter(since=epoch, units=units)
+        pkt.add_converted_field(("coarse", "fine"), name, converter)
+
+    result = pkt.load(io.BytesIO(_make_converter_test_stream()))
+
+    assert result["sensor"].tolist() == [0, 10, 20]
+    assert np.allclose(result["celsius"], [-20, -15, -10])
+    assert np.allclose(result["kelvin"], [253.15, 258.15, 263.15])
+    assert result["hex"].tolist() == ["0x0", "0xa", "0x14"]
+    for name, epoch in epochs.items():
+        expected = [epoch + timedelta(seconds=100 + 1.5 * i) for i in range(3)]
+        assert result[name].tolist() == expected
+
+
+@pytest.mark.parametrize("pkt_class", [FixedLength, VariableLength])
+@pytest.mark.parametrize("second_input", ["sensor", "fine"])
+def test_converters_with_same_output_field(pkt_class, second_input):
+    """Adding a converted field again under the same name replaces the first one.
+
+    See: https://github.com/CCSDSPy/ccsdspy/pull/180
+    """
+    pkt = _make_converter_test_packet(pkt_class)
+    pkt.add_converted_field("sensor", "converted", converters.LinearConverter(1, 1))
+    pkt.add_converted_field(second_input, "converted", converters.LinearConverter(2, 0))
+
+    result = pkt.load(io.BytesIO(_make_converter_test_stream()))
+
+    assert result["converted"].tolist() == (2 * result[second_input]).tolist()
