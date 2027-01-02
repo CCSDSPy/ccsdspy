@@ -7,6 +7,8 @@ Unreleased
   * Variable length arrays (`array_shape="expand"` or sized by another field) with elements that are not 8, 16, 32 or 64 bits long, such as 12 or 24 bits, are now decoded correctly. Previously they were returned with wrong values or raised an error.
   * A last packet which is cut off is now left out when loading with `VariableLength`, as it already was with `FixedLength`. Previously it was returned as a packet with every field set to zero, which also led to false warnings about multiple APIDs and out-of-order packets, including from `utils.validate()`.
   * Calling `add_converted_field()` more than once with the same input field now keeps every converted field. Previously only the last one was returned by `load()`.
+  * Fields of type `float` and `str` which do not start on a byte boundary, for example after a 4 bit field, are now decoded correctly. Previously they were returned with wrong values or raised an error, as did integer fields which span nine bytes (58 to 64 bits long) and fields which follow a variable length array that does not end on a byte boundary.
+  * Fields of type `str` which are 3, 5, 6 or 7 bytes long are no longer returned with added zero bytes in front, such as `b'\x00ABC'` for `b'ABC'`.
 
 Version 2.1.0 - 2026-10-28
 ==========================
