@@ -1,4 +1,7 @@
-"""Tests for fields which do not start on a byte boundary."""
+"""Tests for fields which do not start on a byte boundary.
+
+See: https://github.com/CCSDSPy/ccsdspy/pull/181
+"""
 
 import io
 import struct
