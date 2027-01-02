@@ -119,6 +119,66 @@ def _swap_little_endian(arr, bit_length):
         arr >>= BITS_PER_BYTE * extra_bytes
 
 
+def _get_nbytes_final(field, nbytes_file):
+    """Get the size of the NumPy data type that holds a field.
+
+    Parameters
+    ----------
+    field : ccsdspy.PacketField
+       The field to hold
+    nbytes_file : int
+       Number of bytes that the field spans in the file. A field that does not
+       start on a byte boundary can span one more byte than its bit length needs.
+
+    Returns
+    -------
+    nbytes_final : int
+       Number of bytes in the NumPy data type. If this is smaller than `nbytes_file`,
+       the field must be read with `_shift_to_byte_boundary()`.
+    """
+    nbytes_needed = math.ceil(field._bit_length / BITS_PER_BYTE)
+
+    if field._data_type == "str":
+        return nbytes_needed
+    if field._data_type == "float" or (field._data_type in ("uint", "int") and nbytes_file > 8):
+        nbytes_file = nbytes_needed
+
+    # NumPy only has 2-byte, 4-byte and 8-byte variants (eg, float16, float32,
+    # float64, but not float48). Map them to an nbytes for the output.
+    return {3: 4, 5: 8, 6: 8, 7: 8}.get(nbytes_file, nbytes_file)
+
+
+def _shift_to_byte_boundary(field_bytes, skip_bits, bit_length, nbytes_final):
+    """Shift a field that does not start on a byte boundary, so that its last bit
+    is the last bit of the returned bytes. The bits of other fields are set to zero.
+
+    Parameters
+    ----------
+    field_bytes : array
+       NumPy array of uint8 type and shape (number of packets, number of bytes that
+       the field spans in the file).
+    skip_bits : int
+       Number of bits before the field in the first byte, from 1 to 7.
+    bit_length : int
+       Number of bits in the field. It must span one byte more than it needs.
+    nbytes_final : int
+       Number of bytes to return for each packet.
+
+    Returns
+    -------
+    NumPy array of uint8 type and shape (number of packets, nbytes_final).
+    """
+    nbytes = math.ceil(bit_length / BITS_PER_BYTE)
+    right_shift = field_bytes.shape[1] * BITS_PER_BYTE - skip_bits - bit_length
+
+    shifted = np.zeros((field_bytes.shape[0], nbytes_final), "u1")
+    shifted[:, -nbytes:] = field_bytes[:, :-1] << (BITS_PER_BYTE - right_shift)
+    shifted[:, -nbytes:] |= field_bytes[:, 1:] >> right_shift
+    shifted[:, -nbytes] &= 0xFF >> (nbytes * BITS_PER_BYTE - bit_length)
+
+    return shifted
+
+
 def _unpack_array_elements(file_bytes, start_bit, bit_length, num_elements):
     """Read consecutive elements which do not line up with NumPy data types.
 
@@ -242,7 +302,7 @@ def _decode_fixed_length(file_bytes, fields):
             - bit_offset[field._name] // BITS_PER_BYTE
             + 1
         )
-        nbytes_final = {3: 4, 5: 8, 6: 8, 7: 8}.get(nbytes_file, nbytes_file)
+        nbytes_final = _get_nbytes_final(field, nbytes_file)
         start_byte_file = bit_offset[field._name] // BITS_PER_BYTE
 
         # byte_order_symbol is only used to control float types here.
@@ -276,6 +336,17 @@ def _decode_fixed_length(file_bytes, fields):
 
     for field in fields:
         meta = field_meta[field]
+
+        if meta.nbytes_file > meta.nbytes_final:
+            packets = file_bytes.reshape((packet_count, packet_nbytes))
+            field_bytes[field] = _shift_to_byte_boundary(
+                packets[:, meta.start_byte_file : meta.start_byte_file + meta.nbytes_file],
+                bit_offset[field._name] % BITS_PER_BYTE,
+                field._bit_length,
+                meta.nbytes_final,
+            ).reshape(-1)
+            continue
+
         arr = np.zeros(packet_count * meta.nbytes_final, "u1")
         xbytes = meta.nbytes_final - meta.nbytes_file
 
@@ -301,27 +372,28 @@ def _decode_fixed_length(file_bytes, fields):
             arr.dtype = meta.np_dtype
 
         if field._data_type in ("int", "uint"):
-            xbytes = int(meta.nbytes_final) - int(meta.nbytes_file)
+            if meta.nbytes_file <= meta.nbytes_final:
+                xbytes = int(meta.nbytes_final) - int(meta.nbytes_file)
 
-            bitmask_left = (
-                int(bit_offset[field._name])
-                + BITS_PER_BYTE * xbytes
-                - BITS_PER_BYTE * meta.start_byte_file
-            )
+                bitmask_left = (
+                    int(bit_offset[field._name])
+                    + BITS_PER_BYTE * xbytes
+                    - BITS_PER_BYTE * meta.start_byte_file
+                )
 
-            bitmask_right = BITS_PER_BYTE * meta.nbytes_final - bitmask_left - field._bit_length
+                bitmask_right = BITS_PER_BYTE * meta.nbytes_final - bitmask_left - field._bit_length
 
-            bitmask_left, bitmask_right = np.array([bitmask_left, bitmask_right]).astype(
-                meta.np_dtype
-            )
+                bitmask_left, bitmask_right = np.array([bitmask_left, bitmask_right]).astype(
+                    meta.np_dtype
+                )
 
-            bitmask = np.zeros(arr.shape, arr.dtype)
-            bitmask |= (1 << int(BITS_PER_BYTE * meta.nbytes_final - bitmask_left)) - 1
-            tmp = np.left_shift([1], int(bitmask_right))
-            bitmask &= np.bitwise_not(tmp[0] - 1).astype(arr.dtype)
+                bitmask = np.zeros(arr.shape, arr.dtype)
+                bitmask |= (1 << int(BITS_PER_BYTE * meta.nbytes_final - bitmask_left)) - 1
+                tmp = np.left_shift([1], int(bitmask_right))
+                bitmask &= np.bitwise_not(tmp[0] - 1).astype(arr.dtype)
 
-            arr &= bitmask
-            arr >>= int(bitmask_right)
+                arr &= bitmask
+                arr >>= int(bitmask_right)
 
             if field._byte_order_parse == "little":
                 _swap_little_endian(arr, field._bit_length)
@@ -474,13 +546,23 @@ def _decode_variable_length(file_bytes, fields):
                     + 1
                 )
 
-                nbytes_final = {3: 4, 5: 8, 6: 8, 7: 8}.get(nbytes_file, nbytes_file)
-                xbytes = int(nbytes_final) - int(nbytes_file)
-                field_raw_data = np.zeros(nbytes_final, "u1")
+                nbytes_final = np.dtype(numpy_dtypes[field._name]).itemsize
+                is_shifted = nbytes_file > nbytes_final
 
-                for i in range(xbytes, nbytes_final):
-                    idx = start_byte + i - xbytes
-                    field_raw_data[i] = file_bytes[idx]
+                if is_shifted:
+                    field_raw_data = _shift_to_byte_boundary(
+                        file_bytes[np.newaxis, start_byte : start_byte + nbytes_file],
+                        bit_offset % BITS_PER_BYTE,
+                        field._bit_length,
+                        nbytes_final,
+                    ).reshape(-1)
+                else:
+                    xbytes = int(nbytes_final) - int(nbytes_file)
+                    field_raw_data = np.zeros(nbytes_final, "u1")
+
+                    for i in range(xbytes, nbytes_final):
+                        idx = start_byte + i - xbytes
+                        field_raw_data[i] = file_bytes[idx]
 
             # Switch dtype of byte arrays to the final dtype, and apply masks and shifts
             # to interpret the correct bits.
@@ -492,7 +574,7 @@ def _decode_variable_length(file_bytes, fields):
                 field_raw_data.dtype = numpy_dtypes[field._name]
 
             if field._data_type in ("uint", "int"):
-                if not isinstance(field._array_shape, str):
+                if not isinstance(field._array_shape, str) and not is_shifted:
                     last_byte = int(start_byte) + int(nbytes_file)
                     end_last_parent_byte = last_byte * BITS_PER_BYTE
 
@@ -620,11 +702,7 @@ def _varlength_intialize_field_arrays(fields, npackets):
                     + 1
                 )
 
-        # NumPy only has 2-byte, 4-byte and 8-byte variants (eg, float16, float32,
-        # float64, but not float48). Map them to an nbytes for the output.
-        nbytes_final = {3: 4, 5: 8, 6: 8, 7: 8}.get(
-            nbytes_file[field._name], nbytes_file[field._name]
-        )
+        nbytes_final = _get_nbytes_final(field, nbytes_file[field._name])
 
         # byte_order_symbol is only used to control float types here.
         #  - uint and int byte order are handled with byteswap later
